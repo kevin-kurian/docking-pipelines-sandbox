@@ -1,0 +1,496 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Extract — PoC Design</title>
+<style>
+  :root {
+    --bg: #f8f9fb; --card: #fff; --ink: #161616; --muted: #5b6472;
+    --line: #e3e7ee; --accent: #6929c4; --accent-bg: #f5effe; --accent-bd: #d8c8f5;
+    --blue: #0f62fe; --blue-bg: #eef4ff; --blue-bd: #bfd4ff;
+    --add: #0e6027; --add-bg: #edf9f0; --add-bd: #b7e4c2;
+    --rm: #a2191f; --rm-bg: #fef1f1; --rm-bd: #f5c2c4;
+    --font: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+    --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { font-family: var(--font); background: var(--bg); color: var(--ink); padding: 18px; line-height: 1.4; }
+  .page { max-width: 960px; margin: 0 auto; display: grid; gap: 14px; }
+  header {
+    display: flex; justify-content: space-between; align-items: baseline; flex-wrap: wrap; gap: 8px;
+    border-bottom: 2px solid var(--accent); padding-bottom: 8px;
+  }
+  h1 { font-size: 20px; font-weight: 700; letter-spacing: -0.02em; }
+  h1 span { color: var(--accent); }
+  .tag { font-family: var(--mono); font-size: 11px; color: var(--muted); }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 14px 16px; min-width: 0; }
+  .label {
+    font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.06em;
+    color: var(--accent); margin-bottom: 10px; display: flex; justify-content: space-between; gap: 8px; flex-wrap: wrap;
+  }
+  .hint { display: none; font-size: 10.5px; color: var(--muted); text-align: right; margin-bottom: 4px; font-family: var(--mono); }
+  .scroll { overflow-x: auto; -webkit-overflow-scrolling: touch; }
+  svg { display: block; width: 100%; height: auto; }
+  .pills { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
+  .pill { background: var(--card); border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; }
+  .pill .k { font-size: 10px; text-transform: uppercase; letter-spacing: 0.06em; color: var(--muted); font-weight: 700; }
+  .pill .v { font-size: 13px; font-weight: 600; margin-top: 2px; }
+  .add { color: var(--add); }
+  .summary { font-family: var(--mono); font-size: 10.5px; font-weight: 600; color: var(--muted); text-transform: none; letter-spacing: 0; }
+  .changes { display: grid; gap: 6px; }
+  .row {
+    display: grid; grid-template-columns: 156px 156px 1fr; gap: 10px; align-items: center;
+    padding: 8px 10px; border-radius: 6px; font-size: 12.5px;
+    border: 1px solid var(--add-bd); background: var(--add-bg);
+  }
+  .row.carry {
+    border-color: var(--line); background: #f8f9fb;
+  }
+  .row.read {
+    border-color: var(--blue-bd); background: var(--blue-bg);
+  }
+  .row.rule {
+    grid-template-columns: 140px 1fr;
+    border-color: var(--accent-bd); background: var(--accent-bg);
+  }
+  .col { font-family: var(--mono); font-weight: 600; font-size: 12px; color: var(--add); overflow-wrap: anywhere; }
+  .row.carry .col { color: var(--ink); }
+  .row.read .col { color: var(--blue); }
+  .row.rule .col { color: var(--accent); }
+  .type { font-family: var(--mono); font-size: 11px; color: #26412f; overflow-wrap: anywhere; }
+  .row.carry .type, .row.read .type { color: #3d4654; }
+  .desc { color: #26412f; font-size: 12px; }
+  .row.carry .desc, .row.read .desc, .row.rule .desc { color: #243040; }
+  .tag-inline {
+    display: inline-block; font-family: var(--mono); font-size: 9.5px; font-weight: 700;
+    text-transform: uppercase; letter-spacing: 0.04em; margin-right: 6px;
+    padding: 1px 5px; border-radius: 4px; vertical-align: middle;
+  }
+  .tag-read { color: var(--blue); background: #dbe8ff; }
+  .tag-carry { color: var(--muted); background: #e9edf3; }
+  .tag-add { color: var(--add); background: #d6f0de; }
+  .extractors-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 12px; }
+  .extractor-box {
+    border: 1px solid var(--line); border-radius: 8px; padding: 12px 14px; background: #fafbfd;
+    display: grid; gap: 8px; align-content: start;
+  }
+  .extractor-head {
+    display: flex; justify-content: space-between; align-items: center; gap: 8px;
+    border-bottom: 1px solid var(--line); padding-bottom: 6px;
+  }
+  .extractor-name { font-size: 13.5px; font-weight: 700; color: var(--ink); }
+  .extractor-key {
+    font-family: var(--mono); font-size: 10.5px; font-weight: 700; color: var(--accent);
+    background: var(--accent-bg); border: 1px solid var(--accent-bd); border-radius: 999px; padding: 2px 8px;
+  }
+  .kv { display: grid; gap: 6px; font-size: 12px; }
+  .kv-row { display: grid; grid-template-columns: 92px 1fr; gap: 8px; align-items: baseline; }
+  .kv-k { font-family: var(--mono); font-size: 11px; font-weight: 600; color: var(--muted); }
+  .kv-v { color: var(--ink); overflow-wrap: anywhere; }
+  .legend { display: flex; gap: 12px; flex-wrap: wrap; font-family: var(--mono); font-size: 10.5px; color: var(--muted); text-transform: none; letter-spacing: 0; font-weight: 500; }
+  .dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 4px; vertical-align: middle; }
+  @media (max-width: 720px) {
+    body { padding: 10px; }
+    .card { padding: 12px; }
+    .hint { display: block; }
+    .scroll svg { min-width: 700px; }
+    .pills, .extractors-grid { grid-template-columns: 1fr; }
+    .row { grid-template-columns: 1fr auto; gap: 4px 8px; }
+    .row.rule { grid-template-columns: 1fr; }
+    .row .desc { grid-column: 1 / -1; }
+    .kv-row { grid-template-columns: 1fr; gap: 2px; }
+  }
+  @media print {
+    @page { size: letter portrait; margin: 0.35in; }
+    body { background: #fff; padding: 0; }
+    .card, .pill, .extractor-box { break-inside: avoid; }
+    .hint { display: none; }
+    .scroll { overflow: visible; }
+    .scroll svg { min-width: 0; }
+  }
+</style>
+</head>
+<body>
+<div class="page">
+
+  <header>
+    <h1><span>Extract</span> — PoC Design</h1>
+    <div class="tag">v1.0 · 2026-12-30 14:01 IST · Lazy Source URI → Markdown Text &amp; Content Hash</div>
+  </header>
+
+  <div class="pills">
+    <div class="pill"><div class="k">Output</div><div class="v">10 columns · 1 row per extracted doc</div></div>
+    <div class="pill"><div class="k">Content Hash</div><div class="v">SHA-256 of extracted content</div></div>
+    <div class="pill"><div class="k">File Content</div><div class="v">Lazy — read 1 file at a time, freed after</div></div>
+  </div>
+
+  <!-- Architecture -->
+  <section class="card">
+    <div class="label">
+      <span>Architecture</span>
+      <span class="legend">
+        <span><i class="dot" style="background:#0f62fe"></i>Factory</span>
+        <span><i class="dot" style="background:#0e6027"></i>Ingest Source</span>
+        <span><i class="dot" style="background:#5b6472"></i>Shared</span>
+        <span><i class="dot" style="background:#6929c4"></i>Per Format</span>
+      </span>
+    </div>
+    <div class="hint">Swipe diagram →</div>
+    <div class="scroll">
+      <svg viewBox="0 0 900 176" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="SourceFactory, Source interface, ExtractOperator, and Extractor architecture">
+        <defs>
+          <marker id="ab" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto">
+            <path d="M0 1L10 5L0 9z" fill="#0f62fe"/>
+          </marker>
+          <marker id="ag" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto">
+            <path d="M0 1L10 5L0 9z" fill="#0e6027"/>
+          </marker>
+          <marker id="as" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto">
+            <path d="M0 1L10 5L0 9z" fill="#5b6472"/>
+          </marker>
+          <marker id="ap" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto">
+            <path d="M0 1L10 5L0 9z" fill="#6929c4"/>
+          </marker>
+        </defs>
+
+        <!-- Box 1: SourceFactory -->
+        <rect x="8" y="10" width="182" height="156" rx="8" fill="#fff" stroke="#0f62fe" stroke-width="1.5"/>
+        <rect x="8.75" y="10.75" width="180.5" height="28" rx="7" fill="#eef4ff"/>
+        <rect x="8.75" y="28" width="180.5" height="10.75" fill="#eef4ff"/>
+        <text x="99" y="29" text-anchor="middle" font-size="11" font-weight="700" fill="#0f62fe">SOURCE FACTORY</text>
+        <text x="99" y="55" text-anchor="middle" font-size="10.5" fill="#5b6472">Reused from Ingest</text>
+        <line x1="20" y1="64" x2="178" y2="64" stroke="#e8edf5"/>
+        <text x="22" y="86" font-size="11" fill="#161616">• lookup connection_id</text>
+        <text x="22" y="108" font-size="11" fill="#161616">• 1 per connection_id</text>
+        <text x="22" y="130" font-size="11" fill="#161616">• cached for the run</text>
+
+        <!-- Arrow Factory -> Source -->
+        <line x1="190" y1="88" x2="213" y2="88" stroke="#0f62fe" stroke-width="1.8" marker-end="url(#ab)"/>
+
+        <!-- Box 2: Source Interface -->
+        <rect x="218" y="10" width="206" height="156" rx="8" fill="#fff" stroke="#0e6027" stroke-width="1.5"/>
+        <rect x="218.75" y="10.75" width="204.5" height="28" rx="7" fill="#edf9f0"/>
+        <rect x="218.75" y="28" width="204.5" height="10.75" fill="#edf9f0"/>
+        <text x="321" y="29" text-anchor="middle" font-size="11" font-weight="700" fill="#0e6027">SOURCE INTERFACE</text>
+        <text x="321" y="55" text-anchor="middle" font-size="10.5" fill="#5b6472">Holds Connection</text>
+        <line x1="230" y1="64" x2="412" y2="64" stroke="#e4eee6"/>
+        <text x="232" y="84" font-size="11" font-family="ui-monospace,monospace" fill="#161616">read(source_uri)</text>
+        <text x="232" y="104" font-size="10.5" fill="#5b6472">• path / bucket safety</text>
+        <text x="232" y="122" font-size="10.5" fill="#5b6472">• lazy bytes per file</text>
+        <rect x="232" y="136" width="80" height="20" rx="10" fill="#edf9f0" stroke="#b7e4c2"/>
+        <text x="272" y="149.5" text-anchor="middle" font-size="10" font-family="ui-monospace,monospace" fill="#0e6027">Filesystem</text>
+        <rect x="319" y="136" width="38" height="20" rx="10" fill="#edf9f0" stroke="#b7e4c2"/>
+        <text x="338" y="149.5" text-anchor="middle" font-size="10" font-family="ui-monospace,monospace" fill="#0e6027">S3</text>
+
+        <!-- Arrows ExtractOperator <-> Source -->
+        <line x1="454" y1="76" x2="431" y2="76" stroke="#5b6472" stroke-width="1.6" marker-end="url(#as)"/>
+        <text x="439" y="68" text-anchor="middle" font-size="9" font-family="ui-monospace,monospace" fill="#5b6472">read</text>
+        <line x1="424" y1="104" x2="447" y2="104" stroke="#0e6027" stroke-width="1.6" marker-end="url(#ag)"/>
+        <text x="439" y="119" text-anchor="middle" font-size="9" font-family="ui-monospace,monospace" fill="#0e6027">bytes</text>
+
+        <!-- Box 3: ExtractOperator -->
+        <rect x="454" y="10" width="214" height="156" rx="8" fill="#fff" stroke="#cfd8e6" stroke-width="1.5"/>
+        <rect x="454.75" y="10.75" width="212.5" height="28" rx="7" fill="#eef1f6"/>
+        <rect x="454.75" y="28" width="212.5" height="10.75" fill="#eef1f6"/>
+        <text x="561" y="29" text-anchor="middle" font-size="11" font-weight="700" fill="#161616">EXTRACT OPERATOR</text>
+        <text x="561" y="55" text-anchor="middle" font-size="10.5" fill="#5b6472">Shared</text>
+        <line x1="466" y1="64" x2="656" y2="64" stroke="#e3e7ee"/>
+        <text x="468" y="83" font-size="11" fill="#161616">• Check file_ext</text>
+        <text x="468" y="101" font-size="11" fill="#161616">• Fetch 1 file at a time</text>
+        <text x="468" y="119" font-size="11" fill="#161616">• Drop blank / failed</text>
+        <text x="468" y="137" font-size="11" fill="#161616">• Stamp content_hash</text>
+        <text x="468" y="155" font-size="11" fill="#161616">• Build 10-col table</text>
+
+        <!-- Arrows ExtractOperator <-> Extractor -->
+        <line x1="668" y1="76" x2="691" y2="76" stroke="#5b6472" stroke-width="1.6" marker-end="url(#as)"/>
+        <text x="683" y="68" text-anchor="middle" font-size="9" font-family="ui-monospace,monospace" fill="#5b6472">bytes</text>
+        <line x1="698" y1="104" x2="675" y2="104" stroke="#6929c4" stroke-width="1.6" marker-end="url(#ap)"/>
+        <text x="683" y="119" text-anchor="middle" font-size="9" font-family="ui-monospace,monospace" fill="#6929c4">text</text>
+
+        <!-- Box 4: Extractor -->
+        <rect x="698" y="10" width="194" height="156" rx="8" fill="#fff" stroke="#6929c4" stroke-width="1.5"/>
+        <rect x="698.75" y="10.75" width="192.5" height="28" rx="7" fill="#f5effe"/>
+        <rect x="698.75" y="28" width="192.5" height="10.75" fill="#f5effe"/>
+        <text x="795" y="29" text-anchor="middle" font-size="11" font-weight="700" fill="#6929c4">EXTRACTOR</text>
+        <text x="795" y="55" text-anchor="middle" font-size="10.5" fill="#5b6472">Per format</text>
+        <line x1="710" y1="64" x2="880" y2="64" stroke="#e9e0fa"/>
+        <text x="712" y="84" font-size="11" font-family="ui-monospace,monospace" fill="#161616">supports(file_ext)</text>
+        <text x="712" y="104" font-size="11" font-family="ui-monospace,monospace" fill="#161616">extract(bytes, name)</text>
+        <text x="712" y="122" font-size="10.5" fill="#5b6472">• bytes freed after call</text>
+        <rect x="712" y="136" width="66" height="20" rx="10" fill="#f5effe" stroke="#d8c8f5"/>
+        <text x="745" y="149.5" text-anchor="middle" font-size="10" font-family="ui-monospace,monospace" fill="#6929c4">Docling</text>
+        <rect x="786" y="136" width="84" height="20" rx="10" fill="#f5effe" stroke="#d8c8f5"/>
+        <text x="828" y="149.5" text-anchor="middle" font-size="10" font-family="ui-monospace,monospace" fill="#6929c4">Plain Text</text>
+      </svg>
+    </div>
+  </section>
+
+  <!-- Functionality Flow -->
+  <section class="card">
+    <div class="label"><span>How Data Flows</span></div>
+    <div class="hint">Swipe diagram →</div>
+    <div class="scroll">
+      <svg viewBox="0 0 900 150" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Extract PoC functionality flow">
+        <defs>
+          <marker id="af" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto">
+            <path d="M0 1L10 5L0 9z" fill="#6929c4"/>
+          </marker>
+        </defs>
+
+        <rect x="8" y="16" width="198" height="74" rx="8" fill="#f5effe" stroke="#6929c4" stroke-width="1.5"/>
+        <text x="107" y="42" text-anchor="middle" font-size="12.5" font-weight="700" fill="#6929c4">1. Check Format</text>
+        <text x="107" y="60" text-anchor="middle" font-size="10.5" fill="#5b6472">file_ext supported?</text>
+        <text x="107" y="75" text-anchor="middle" font-size="10.5" fill="#5b6472">(fallback: file_name)</text>
+
+        <line x1="206" y1="53" x2="231" y2="53" stroke="#6929c4" stroke-width="1.8" marker-end="url(#af)"/>
+
+        <rect x="236" y="16" width="198" height="74" rx="8" fill="#edf9f0" stroke="#0e6027" stroke-width="1.5"/>
+        <text x="335" y="42" text-anchor="middle" font-size="12.5" font-weight="700" fill="#0e6027">2. Fetch Bytes</text>
+        <text x="335" y="60" text-anchor="middle" font-size="10.5" fill="#26412f">Source.read(source_uri)</text>
+        <text x="335" y="75" text-anchor="middle" font-size="10.5" fill="#26412f">1 file in memory at a time</text>
+
+        <line x1="434" y1="53" x2="459" y2="53" stroke="#6929c4" stroke-width="1.8" marker-end="url(#af)"/>
+
+        <rect x="464" y="16" width="198" height="74" rx="8" fill="#fff" stroke="#6929c4" stroke-width="1.5"/>
+        <text x="563" y="42" text-anchor="middle" font-size="12.5" font-weight="700" fill="#6929c4">3. Extract</text>
+        <text x="563" y="60" text-anchor="middle" font-size="10.5" fill="#5b6472">Docling → Markdown</text>
+        <text x="563" y="75" text-anchor="middle" font-size="10.5" fill="#5b6472">.txt → UTF-8 / latin-1</text>
+
+        <line x1="662" y1="53" x2="687" y2="53" stroke="#6929c4" stroke-width="1.8" marker-end="url(#af)"/>
+
+        <rect x="692" y="16" width="200" height="74" rx="8" fill="#edf9f0" stroke="#0e6027" stroke-width="1.5"/>
+        <text x="792" y="42" text-anchor="middle" font-size="12.5" font-weight="700" fill="#0e6027">4. Emit</text>
+        <text x="792" y="60" text-anchor="middle" font-size="10.5" fill="#26412f">drop blank, hash content</text>
+        <text x="792" y="75" text-anchor="middle" font-size="10.5" fill="#26412f">10-col table (empty if 0)</text>
+
+        <!-- Layer labels -->
+        <text x="107" y="106" text-anchor="middle" font-size="9.5" font-family="ui-monospace,monospace" fill="#5b6472">shared ExtractOperator</text>
+        <text x="335" y="106" text-anchor="middle" font-size="9.5" font-family="ui-monospace,monospace" fill="#0e6027">per-provider Source</text>
+        <text x="563" y="106" text-anchor="middle" font-size="9.5" font-family="ui-monospace,monospace" fill="#6929c4">per-format Extractor</text>
+        <text x="792" y="106" text-anchor="middle" font-size="9.5" font-family="ui-monospace,monospace" fill="#5b6472">shared ExtractOperator</text>
+
+        <!-- Error handling band -->
+        <rect x="8" y="119" width="884" height="23" rx="5" fill="#fef1f1" stroke="#f5c2c4" stroke-dasharray="4 3"/>
+        <text x="450" y="134.5" text-anchor="middle" font-size="10.5" fill="#a2191f">Steps 1–3 failure or blank/whitespace-only text → skip row, log warning, continue with remaining rows</text>
+      </svg>
+    </div>
+  </section>
+
+  <!-- Core Rules -->
+  <section class="card">
+    <div class="label"><span>Extract Rules</span><span>Shared across all sources &amp; formats</span></div>
+    <div class="changes">
+      <div class="row rule">
+        <span class="col">Format Check</span>
+        <span class="desc">Uses file_ext (lowercased with dot), falling back to file_name suffix when null; unsupported files are skipped before reading bytes.</span>
+      </div>
+      <div class="row rule">
+        <span class="col">Errors &amp; Blank</span>
+        <span class="desc">Per-row failure (unsupported extension, read error, decode/conversion failure, or blank/whitespace-only extracted text): drop row, log a warning, and continue.</span>
+      </div>
+      <div class="row rule">
+        <span class="col">Memory</span>
+        <span class="desc">Raw file bytes are read lazily one document at a time and freed right after conversion — never stored in the table. Table size grows by extracted text only.</span>
+      </div>
+      <div class="row rule">
+        <span class="col">Identity</span>
+        <span class="desc">Keeps Ingest's doc_id (location key) unchanged and adds content_hash (SHA-256 of extracted content) so changes to file text are detectable downstream.</span>
+      </div>
+      <div class="row rule">
+        <span class="col">Empty Result</span>
+        <span class="desc">When input has 0 rows or all rows are skipped/failed/blank, emit an empty table with the exact 10-column schema.</span>
+      </div>
+    </div>
+  </section>
+
+  <!-- Visual Output Table -->
+  <section class="card">
+    <div class="label"><span>Output Table Shape</span></div>
+    <div class="hint">Swipe diagram →</div>
+    <div class="scroll">
+      <svg viewBox="0 0 900 132" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Extract PoC output table showing all 10 columns">
+        <defs>
+          <marker id="a" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto">
+            <path d="M0 1L10 5L0 9z" fill="#6929c4"/>
+          </marker>
+        </defs>
+
+        <!-- Input row -->
+        <rect x="8" y="24" width="166" height="84" rx="8" fill="#f5effe" stroke="#6929c4" stroke-width="1.5"/>
+        <text x="91" y="49" text-anchor="middle" font-size="11" font-weight="700" fill="#6929c4">INPUT (INGEST)</text>
+        <text x="91" y="72" text-anchor="middle" font-size="12" font-family="ui-monospace,monospace" fill="#161616">local-docs</text>
+        <text x="91" y="92" text-anchor="middle" font-size="10.5" fill="#5b6472">report.pdf · .pdf</text>
+
+        <line x1="174" y1="66" x2="206" y2="66" stroke="#6929c4" stroke-width="2" marker-end="url(#a)"/>
+
+        <!-- Output Table (all 10 columns) -->
+        <rect x="210" y="10" width="682" height="112" rx="8" fill="#fff" stroke="#0e6027" stroke-width="1.5"/>
+        <rect x="210.75" y="10.75" width="680.5" height="26" rx="7" fill="#edf9f0"/>
+        <rect x="210.75" y="26" width="680.5" height="10" fill="#edf9f0"/>
+        <text x="224" y="28" font-size="11" font-weight="700" fill="#0e6027">OUTPUT TABLE (10 COLUMNS)</text>
+        <text x="878" y="28" text-anchor="end" font-size="10" font-weight="600" font-family="ui-monospace,monospace" fill="#5b6472">8 carried · +2 added · 0 removed</text>
+
+        <!-- Top row: 6 carried columns -->
+        <text x="224" y="57" font-size="10.5" font-weight="700" font-family="ui-monospace,monospace" fill="#5b6472">doc_id</text>
+        <text x="224" y="73" font-size="10.5" font-family="ui-monospace,monospace" fill="#161616">9f86…</text>
+
+        <text x="292" y="57" font-size="10.5" font-weight="700" font-family="ui-monospace,monospace" fill="#0f62fe">connection_id</text>
+        <text x="292" y="73" font-size="10.5" font-family="ui-monospace,monospace" fill="#161616">local-docs</text>
+
+        <text x="404" y="57" font-size="10.5" font-weight="700" font-family="ui-monospace,monospace" fill="#5b6472">file_name</text>
+        <text x="404" y="73" font-size="10.5" font-family="ui-monospace,monospace" fill="#161616">report.pdf</text>
+
+        <text x="500" y="57" font-size="10.5" font-weight="700" font-family="ui-monospace,monospace" fill="#0f62fe">file_ext</text>
+        <text x="500" y="73" font-size="10.5" font-family="ui-monospace,monospace" fill="#161616">.pdf</text>
+
+        <text x="580" y="57" font-size="10.5" font-weight="700" font-family="ui-monospace,monospace" fill="#5b6472">size_bytes</text>
+        <text x="580" y="73" font-size="10.5" font-family="ui-monospace,monospace" fill="#161616">12345</text>
+
+        <text x="676" y="57" font-size="10.5" font-weight="700" font-family="ui-monospace,monospace" fill="#5b6472">last_modified</text>
+        <text x="676" y="73" font-size="10.5" font-family="ui-monospace,monospace" fill="#161616">2024-12-30T06:26Z</text>
+
+        <line x1="222" y1="84" x2="880" y2="84" stroke="#e6ece8"/>
+
+        <!-- Bottom row: 2 carried + 2 added -->
+        <text x="224" y="104" font-size="9.5" font-weight="700" font-family="ui-monospace,monospace" fill="#0f62fe">source_uri:</text>
+        <text x="292" y="104" font-size="9.5" font-family="ui-monospace,monospace" fill="#161616">file:///docs/report.pdf</text>
+
+        <text x="442" y="104" font-size="9.5" font-weight="700" font-family="ui-monospace,monospace" fill="#5b6472">metadata:</text>
+        <text x="498" y="104" font-size="9.5" font-family="ui-monospace,monospace" fill="#161616">"{…}"</text>
+
+        <text x="548" y="104" font-size="9.5" font-weight="700" font-family="ui-monospace,monospace" fill="#0e6027">+ content:</text>
+        <text x="610" y="104" font-size="9.5" font-family="ui-monospace,monospace" fill="#161616">"# Title…"</text>
+
+        <text x="690" y="104" font-size="9.5" font-weight="700" font-family="ui-monospace,monospace" fill="#0e6027">+ content_hash:</text>
+        <text x="782" y="104" font-size="9.5" font-family="ui-monospace,monospace" fill="#161616">"2cf2…"</text>
+      </svg>
+    </div>
+  </section>
+
+  <!-- Output Columns -->
+  <section class="card">
+    <div class="label"><span>Output Columns</span><span class="summary"><span class="add">10 columns</span> · 8 carried (3 read) · +2 added · ? = nullable</span></div>
+    <div class="changes">
+      <div class="row carry">
+        <span class="col"><span class="tag-inline tag-carry">kept</span>doc_id</span>
+        <span class="type">string</span>
+        <span class="desc">Location primary key from Ingest — SHA-256 of connection_id + NUL + source_uri.</span>
+      </div>
+      <div class="row read">
+        <span class="col"><span class="tag-inline tag-read">read</span>connection_id</span>
+        <span class="type">string</span>
+        <span class="desc">Selects the cached Source instance in SourceFactory for lazy byte fetch.</span>
+      </div>
+      <div class="row read">
+        <span class="col"><span class="tag-inline tag-read">read</span>source_uri</span>
+        <span class="type">string</span>
+        <span class="desc">Canonical lazy fetch handle (file:///, s3://) passed to Source.read(source_uri).</span>
+      </div>
+      <div class="row carry">
+        <span class="col"><span class="tag-inline tag-carry">kept</span>file_name</span>
+        <span class="type">string</span>
+        <span class="desc">Human display name from Ingest (also used as suffix fallback if file_ext is null).</span>
+      </div>
+      <div class="row read">
+        <span class="col"><span class="tag-inline tag-read">read</span>file_ext</span>
+        <span class="type">string?</span>
+        <span class="desc">Lowercased extension with leading dot (e.g. .pdf) for format check and extractor dispatch.</span>
+      </div>
+      <div class="row carry">
+        <span class="col"><span class="tag-inline tag-carry">kept</span>size_bytes</span>
+        <span class="type">int64?</span>
+        <span class="desc">File size in bytes from Ingest.</span>
+      </div>
+      <div class="row carry">
+        <span class="col"><span class="tag-inline tag-carry">kept</span>last_modified</span>
+        <span class="type">timestamp[s, UTC]?</span>
+        <span class="desc">Last modified timestamp from Ingest (when available).</span>
+      </div>
+      <div class="row carry">
+        <span class="col"><span class="tag-inline tag-carry">kept</span>metadata</span>
+        <span class="type">string JSON?</span>
+        <span class="desc">Strictly source-specific extras from Ingest. Zero duplicates of top-level columns.</span>
+      </div>
+      <div class="row">
+        <span class="col"><span class="tag-inline tag-add">new</span>content</span>
+        <span class="type">string</span>
+        <span class="desc">Extracted non-blank document text (Markdown from Docling, decoded text for .txt).</span>
+      </div>
+      <div class="row">
+        <span class="col"><span class="tag-inline tag-add">new</span>content_hash</span>
+        <span class="type">string</span>
+        <span class="desc">SHA-256 of extracted content — changes whenever file text changes (distinct from doc_id).</span>
+      </div>
+    </div>
+  </section>
+
+  <!-- Extractor-Specific Behavior -->
+  <section class="card">
+    <div class="label"><span>Extractors</span><span>Format-specific behavior</span></div>
+    <div class="extractors-grid">
+
+      <div class="extractor-box">
+        <div class="extractor-head">
+          <span class="extractor-name">Docling</span>
+          <span class="extractor-key">docling</span>
+        </div>
+        <div class="kv">
+          <div class="kv-row">
+            <span class="kv-k">Formats</span>
+            <span class="kv-v">PDF, DOCX, PPTX/PPTM, XLSX/XLSM/XLTX/XLTM, HTML/HTM/XHTML/MHTML/MHT, MD, CSV, EPUB, EML/MSG, LaTeX, AsciiDoc, VTT, images (PNG, JPEG, TIFF, BMP, WEBP, GIF, JFIF).</span>
+          </div>
+          <div class="kv-row">
+            <span class="kv-k">Input</span>
+            <span class="kv-v">In-memory DocumentStream built from bytes returned by Source.read(source_uri) — no temp file written.</span>
+          </div>
+          <div class="kv-row">
+            <span class="kv-k">Converter</span>
+            <span class="kv-v">Reuses a DocumentConverter instance across rows to avoid reloading models per document.</span>
+          </div>
+          <div class="kv-row">
+            <span class="kv-k">Output</span>
+            <span class="kv-v">Markdown text exported from the converted document; empty/whitespace-only output is dropped.</span>
+          </div>
+          <div class="kv-row">
+            <span class="kv-k">Errors</span>
+            <span class="kv-v">Per-file conversion failure skips the row with a warning and continues with remaining rows.</span>
+          </div>
+        </div>
+      </div>
+
+      <div class="extractor-box">
+        <div class="extractor-head">
+          <span class="extractor-name">Plain Text</span>
+          <span class="extractor-key">plain_text</span>
+        </div>
+        <div class="kv">
+          <div class="kv-row">
+            <span class="kv-k">Formats</span>
+            <span class="kv-v">.txt — handled directly because Docling does not parse plain .txt files natively.</span>
+          </div>
+          <div class="kv-row">
+            <span class="kv-k">Input</span>
+            <span class="kv-v">Raw bytes returned by Source.read(source_uri).</span>
+          </div>
+          <div class="kv-row">
+            <span class="kv-k">Encoding</span>
+            <span class="kv-v">Decodes as UTF-8, falling back to latin-1 when UTF-8 decoding fails.</span>
+          </div>
+          <div class="kv-row">
+            <span class="kv-k">Output</span>
+            <span class="kv-v">Decoded text stored in content; empty/whitespace-only output is dropped.</span>
+          </div>
+          <div class="kv-row">
+            <span class="kv-k">Errors</span>
+            <span class="kv-v">Decode failure skips the row with a warning and continues with remaining rows.</span>
+          </div>
+        </div>
+      </div>
+
+    </div>
+  </section>
+
+</div>
+</body>
+</html>
