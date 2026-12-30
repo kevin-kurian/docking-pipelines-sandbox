@@ -1,0 +1,468 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Chunker — PoC Design</title>
+<style>
+  :root {
+    --bg: #f8f9fb; --card: #fff; --ink: #161616; --muted: #5b6472;
+    --line: #e3e7ee; --accent: #ba4e00; --accent-bg: #fff3eb; --accent-bd: #ecc8ad;
+    --purple: #6929c4; --purple-bg: #f5effe; --purple-bd: #d8c8f5;
+    --blue: #0f62fe; --blue-bg: #eef4ff; --blue-bd: #bfd4ff;
+    --add: #0e6027; --add-bg: #edf9f0; --add-bd: #b7e4c2;
+    --rm: #a2191f; --rm-bg: #fef1f1; --rm-bd: #f5c2c4;
+    --font: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+    --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { font-family: var(--font); background: var(--bg); color: var(--ink); padding: 18px; line-height: 1.4; }
+  .page { max-width: 960px; margin: 0 auto; display: grid; gap: 14px; }
+  header {
+    display: flex; justify-content: space-between; align-items: baseline; flex-wrap: wrap; gap: 8px;
+    border-bottom: 2px solid var(--accent); padding-bottom: 8px;
+  }
+  h1 { font-size: 20px; font-weight: 700; letter-spacing: -0.02em; }
+  h1 span { color: var(--accent); }
+  .tag { font-family: var(--mono); font-size: 11px; color: var(--muted); }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 14px 16px; min-width: 0; }
+  .label {
+    font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.06em;
+    color: var(--accent); margin-bottom: 10px; display: flex; justify-content: space-between; gap: 8px; flex-wrap: wrap;
+  }
+  .hint { display: none; font-size: 10.5px; color: var(--muted); text-align: right; margin-bottom: 4px; font-family: var(--mono); }
+  .scroll { overflow-x: auto; -webkit-overflow-scrolling: touch; }
+  svg { display: block; width: 100%; height: auto; }
+  .pills { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
+  .pill { background: var(--card); border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; }
+  .pill .k { font-size: 10px; text-transform: uppercase; letter-spacing: 0.06em; color: var(--muted); font-weight: 700; }
+  .pill .v { font-size: 13px; font-weight: 600; margin-top: 2px; }
+  .add { color: var(--add); }
+  .summary { font-family: var(--mono); font-size: 10.5px; font-weight: 600; color: var(--muted); text-transform: none; letter-spacing: 0; }
+  .changes { display: grid; gap: 6px; }
+  .row {
+    display: grid; grid-template-columns: 168px 156px 1fr; gap: 10px; align-items: center;
+    padding: 8px 10px; border-radius: 6px; font-size: 12.5px;
+    border: 1px solid var(--add-bd); background: var(--add-bg);
+  }
+  .row.carry { border-color: var(--line); background: #f8f9fb; }
+  .row.read { border-color: var(--blue-bd); background: var(--blue-bg); }
+  .row.rm { border-color: var(--rm-bd); background: var(--rm-bg); }
+  .row.rule {
+    grid-template-columns: 140px 1fr;
+    border-color: var(--accent-bd); background: var(--accent-bg);
+  }
+  .col { font-family: var(--mono); font-weight: 600; font-size: 12px; color: var(--add); overflow-wrap: anywhere; }
+  .row.carry .col { color: var(--ink); }
+  .row.read .col { color: var(--blue); }
+  .row.rm .col { color: var(--rm); text-decoration: line-through; }
+  .row.rule .col { color: var(--accent); }
+  .type { font-family: var(--mono); font-size: 11px; color: #26412f; overflow-wrap: anywhere; }
+  .row.carry .type, .row.read .type { color: #3d4654; }
+  .row.rm .type { color: #7a2226; }
+  .desc { color: #26412f; font-size: 12px; }
+  .row.carry .desc, .row.read .desc, .row.rule .desc { color: #243040; }
+  .row.rm .desc { color: #5c1f22; }
+  .tag-inline {
+    display: inline-block; font-family: var(--mono); font-size: 9.5px; font-weight: 700;
+    text-transform: uppercase; letter-spacing: 0.04em; margin-right: 6px;
+    padding: 1px 5px; border-radius: 4px; vertical-align: middle; text-decoration: none;
+  }
+  .tag-read { color: var(--blue); background: #dbe8ff; }
+  .tag-carry { color: var(--muted); background: #e9edf3; }
+  .tag-add { color: var(--add); background: #d6f0de; }
+  .tag-rm { color: var(--rm); background: #fadadd; }
+  .strategies-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 12px; }
+  .strategy-box {
+    border: 1px solid var(--line); border-radius: 8px; padding: 12px 14px; background: #fafbfd;
+    display: grid; gap: 8px; align-content: start;
+  }
+  .strategy-head {
+    display: flex; justify-content: space-between; align-items: center; gap: 8px;
+    border-bottom: 1px solid var(--line); padding-bottom: 6px;
+  }
+  .strategy-name { font-size: 13.5px; font-weight: 700; color: var(--ink); }
+  .strategy-key {
+    font-family: var(--mono); font-size: 10.5px; font-weight: 700; color: var(--accent);
+    background: var(--accent-bg); border: 1px solid var(--accent-bd); border-radius: 999px; padding: 2px 8px;
+  }
+  .kv { display: grid; gap: 6px; font-size: 12px; }
+  .kv-row { display: grid; grid-template-columns: 62px 1fr; gap: 8px; align-items: baseline; }
+  .kv-k { font-family: var(--mono); font-size: 10.5px; font-weight: 600; color: var(--muted); }
+  .kv-v { color: var(--ink); overflow-wrap: anywhere; }
+  .legend { display: flex; gap: 12px; flex-wrap: wrap; font-family: var(--mono); font-size: 10.5px; color: var(--muted); text-transform: none; letter-spacing: 0; font-weight: 500; }
+  .dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 4px; vertical-align: middle; }
+  @media (max-width: 720px) {
+    body { padding: 10px; }
+    .card { padding: 12px; }
+    .hint { display: block; }
+    .scroll svg { min-width: 700px; }
+    .pills, .strategies-grid { grid-template-columns: 1fr; }
+    .row { grid-template-columns: 1fr auto; gap: 4px 8px; }
+    .row.rule { grid-template-columns: 1fr; }
+    .row .desc { grid-column: 1 / -1; }
+    .kv-row { grid-template-columns: 1fr; gap: 2px; }
+  }
+  @media print {
+    @page { size: letter portrait; margin: 0.35in; }
+    body { background: #fff; padding: 0; }
+    .card, .pill, .strategy-box { break-inside: avoid; }
+    .hint { display: none; }
+    .scroll { overflow: visible; }
+    .scroll svg { min-width: 0; }
+  }
+</style>
+</head>
+<body>
+<div class="page">
+
+  <header>
+    <h1><span>Chunker</span> — PoC Design</h1>
+    <div class="tag">v1.0 · 2026-12-30 14:13 IST · Extracted Text → Nested 1:N Chunk List</div>
+  </header>
+
+  <div class="pills">
+    <div class="pill"><div class="k">Output</div><div class="v">10 columns · 1 row per doc (default)</div></div>
+    <div class="pill"><div class="k">Shape Change</div><div class="v">1 string → N chunk dicts in 1 cell</div></div>
+    <div class="pill"><div class="k">Strategies</div><div class="v">Simple · Hybrid</div></div>
+  </div>
+
+  <!-- Architecture -->
+  <section class="card">
+    <div class="label">
+      <span>Architecture</span>
+      <span class="legend">
+        <span><i class="dot" style="background:#6929c4"></i>Extract Input</span>
+        <span><i class="dot" style="background:#5b6472"></i>Shared</span>
+        <span><i class="dot" style="background:#ba4e00"></i>Per Strategy</span>
+      </span>
+    </div>
+    <div class="hint">Swipe diagram →</div>
+    <div class="scroll">
+      <svg viewBox="0 0 900 176" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Extract table, ChunkerOperator, and Splitter interface architecture">
+        <defs>
+          <marker id="ap" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto">
+            <path d="M0 1L10 5L0 9z" fill="#6929c4"/>
+          </marker>
+          <marker id="as" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto">
+            <path d="M0 1L10 5L0 9z" fill="#5b6472"/>
+          </marker>
+          <marker id="ao" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto">
+            <path d="M0 1L10 5L0 9z" fill="#ba4e00"/>
+          </marker>
+        </defs>
+
+        <!-- Box 1: Input Table -->
+        <rect x="8" y="10" width="228" height="156" rx="8" fill="#fff" stroke="#6929c4" stroke-width="1.5"/>
+        <rect x="8.75" y="10.75" width="226.5" height="28" rx="7" fill="#f5effe"/>
+        <rect x="8.75" y="28" width="226.5" height="10.75" fill="#f5effe"/>
+        <text x="122" y="29" text-anchor="middle" font-size="11" font-weight="700" fill="#6929c4">INPUT (EXTRACT)</text>
+        <text x="122" y="55" text-anchor="middle" font-size="10.5" fill="#5b6472">10 columns · 1 row per doc</text>
+        <line x1="20" y1="64" x2="224" y2="64" stroke="#e9e0fa"/>
+        <text x="24" y="86" font-size="11" font-family="ui-monospace,monospace" fill="#161616">• content</text>
+        <text x="24" y="108" font-size="11" font-family="ui-monospace,monospace" fill="#161616">• file_name</text>
+        <text x="24" y="130" font-size="10.5" fill="#5b6472">• 8 carried metadata cols</text>
+
+        <!-- Arrow Input -> ChunkerOperator -->
+        <line x1="236" y1="88" x2="275" y2="88" stroke="#6929c4" stroke-width="1.8" marker-end="url(#ap)"/>
+        <text x="258" y="79" text-anchor="middle" font-size="9.5" font-family="ui-monospace,monospace" fill="#6929c4">table</text>
+
+        <!-- Box 2: ChunkerOperator -->
+        <rect x="282" y="10" width="272" height="156" rx="8" fill="#fff" stroke="#cfd8e6" stroke-width="1.5"/>
+        <rect x="282.75" y="10.75" width="270.5" height="28" rx="7" fill="#eef1f6"/>
+        <rect x="282.75" y="28" width="270.5" height="10.75" fill="#eef1f6"/>
+        <text x="418" y="29" text-anchor="middle" font-size="11" font-weight="700" fill="#161616">CHUNKER OPERATOR</text>
+        <text x="418" y="55" text-anchor="middle" font-size="10.5" fill="#5b6472">Shared</text>
+        <line x1="296" y1="64" x2="540" y2="64" stroke="#e3e7ee"/>
+        <text x="298" y="88" font-size="11" fill="#161616">• Split each row via Splitter</text>
+        <text x="298" y="109" font-size="11" fill="#161616">• Pack nested chunked_content</text>
+        <text x="298" y="130" font-size="11" fill="#161616">• Drop content (default)</text>
+        <text x="298" y="151" font-size="11" fill="#161616">• Emit 10-col table (exact schema)</text>
+
+        <!-- Arrows ChunkerOperator <-> Splitter -->
+        <line x1="554" y1="76" x2="603" y2="76" stroke="#5b6472" stroke-width="1.6" marker-end="url(#as)"/>
+        <text x="581" y="68" text-anchor="middle" font-size="9.5" font-family="ui-monospace,monospace" fill="#5b6472">text</text>
+        <line x1="610" y1="104" x2="561" y2="104" stroke="#ba4e00" stroke-width="1.6" marker-end="url(#ao)"/>
+        <text x="582" y="119" text-anchor="middle" font-size="9.5" font-family="ui-monospace,monospace" fill="#ba4e00">chunks</text>
+
+        <!-- Box 3: Splitter -->
+        <rect x="610" y="10" width="282" height="156" rx="8" fill="#fff" stroke="#ba4e00" stroke-width="1.5"/>
+        <rect x="610.75" y="10.75" width="280.5" height="28" rx="7" fill="#fff3eb"/>
+        <rect x="610.75" y="28" width="280.5" height="10.75" fill="#fff3eb"/>
+        <text x="751" y="29" text-anchor="middle" font-size="11" font-weight="700" fill="#ba4e00">SPLITTER INTERFACE</text>
+        <text x="751" y="55" text-anchor="middle" font-size="10.5" fill="#5b6472">1 strategy per run (reused across rows)</text>
+        <line x1="624" y1="64" x2="878" y2="64" stroke="#f0d7c5"/>
+        <text x="626" y="85" font-size="11" font-family="ui-monospace,monospace" fill="#161616">split(text, name?)</text>
+        <text x="626" y="105" font-size="10.5" fill="#5b6472">• returns ordered Chunk list</text>
+        <text x="626" y="123" font-size="10.5" fill="#5b6472">• start_index nullable (no fakes)</text>
+        <rect x="626" y="136" width="76" height="20" rx="10" fill="#fff3eb" stroke="#ecc8ad"/>
+        <text x="664" y="149.5" text-anchor="middle" font-size="10" font-family="ui-monospace,monospace" fill="#ba4e00">Simple</text>
+        <rect x="712" y="136" width="76" height="20" rx="10" fill="#fff3eb" stroke="#ecc8ad"/>
+        <text x="750" y="149.5" text-anchor="middle" font-size="10" font-family="ui-monospace,monospace" fill="#ba4e00">Hybrid</text>
+      </svg>
+    </div>
+  </section>
+
+  <!-- Functionality Flow -->
+  <section class="card">
+    <div class="label"><span>How Data Flows</span></div>
+    <div class="hint">Swipe diagram →</div>
+    <div class="scroll">
+      <svg viewBox="0 0 900 150" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Chunker PoC functionality flow">
+        <defs>
+          <marker id="af" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto">
+            <path d="M0 1L10 5L0 9z" fill="#ba4e00"/>
+          </marker>
+        </defs>
+
+        <rect x="8" y="16" width="266" height="74" rx="8" fill="#fff3eb" stroke="#ba4e00" stroke-width="1.5"/>
+        <text x="141" y="42" text-anchor="middle" font-size="12.5" font-weight="700" fill="#ba4e00">1. Split</text>
+        <text x="141" y="60" text-anchor="middle" font-size="10.5" fill="#5b6472">Splitter.split(text, name?)</text>
+        <text x="141" y="75" text-anchor="middle" font-size="10.5" fill="#5b6472">simple · hybrid</text>
+
+        <line x1="274" y1="53" x2="310" y2="53" stroke="#ba4e00" stroke-width="1.8" marker-end="url(#af)"/>
+
+        <rect x="317" y="16" width="266" height="74" rx="8" fill="#fff" stroke="#cfd8e6" stroke-width="1.5"/>
+        <text x="450" y="42" text-anchor="middle" font-size="12.5" font-weight="700" fill="#161616">2. Pack</text>
+        <text x="450" y="60" text-anchor="middle" font-size="10.5" fill="#5b6472">nested chunked_content</text>
+        <text x="450" y="75" text-anchor="middle" font-size="10.5" fill="#5b6472">seq # &amp; nullable start_index</text>
+
+        <line x1="583" y1="53" x2="619" y2="53" stroke="#ba4e00" stroke-width="1.8" marker-end="url(#af)"/>
+
+        <rect x="626" y="16" width="266" height="74" rx="8" fill="#edf9f0" stroke="#0e6027" stroke-width="1.5"/>
+        <text x="759" y="42" text-anchor="middle" font-size="12.5" font-weight="700" fill="#0e6027">3. Emit</text>
+        <text x="759" y="60" text-anchor="middle" font-size="10.5" fill="#26412f">drop content (default)</text>
+        <text x="759" y="75" text-anchor="middle" font-size="10.5" fill="#26412f">10-col table (empty if 0)</text>
+
+        <!-- Layer labels -->
+        <text x="141" y="106" text-anchor="middle" font-size="9.5" font-family="ui-monospace,monospace" fill="#ba4e00">per-strategy Splitter</text>
+        <text x="450" y="106" text-anchor="middle" font-size="9.5" font-family="ui-monospace,monospace" fill="#5b6472">shared ChunkerOperator</text>
+        <text x="759" y="106" text-anchor="middle" font-size="9.5" font-family="ui-monospace,monospace" fill="#5b6472">shared ChunkerOperator</text>
+
+        <!-- Error handling band -->
+        <rect x="8" y="119" width="884" height="23" rx="5" fill="#fef1f1" stroke="#f5c2c4" stroke-dasharray="4 3"/>
+        <text x="450" y="134.5" text-anchor="middle" font-size="10.5" fill="#a2191f">Step 1 split failure (hybrid parse / service error) → skip row, log warning, continue with remaining rows</text>
+      </svg>
+    </div>
+  </section>
+
+  <!-- Core Rules -->
+  <section class="card">
+    <div class="label"><span>Chunker Rules</span><span>Shared across all strategies</span></div>
+    <div class="changes">
+      <div class="row rule">
+        <span class="col">Shape</span>
+        <span class="desc">Nested 1:N — keeps 1 row per surviving document with chunks packed inside chunked_content (Milvus explodes 1 doc → N indexed records downstream).</span>
+      </div>
+      <div class="row rule">
+        <span class="col">Split Errors</span>
+        <span class="desc">On hybrid parse or service error, skip the row, log a warning, and continue. (simple is pure string slicing; blank rows are already dropped by Extract.)</span>
+      </div>
+      <div class="row rule">
+        <span class="col">Offsets</span>
+        <span class="desc">start_index is nullable (int64?) — exact character offset when the splitter provides it (simple), null otherwise instead of fabricated values.</span>
+      </div>
+      <div class="row rule">
+        <span class="col">Content Drop</span>
+        <span class="desc">content is dropped by default after splitting (10 columns); optional retain flag keeps it (11 columns) only when explicitly needed downstream.</span>
+      </div>
+      <div class="row rule">
+        <span class="col">Empty Result</span>
+        <span class="desc">When input has 0 rows or all rows fail to split, emit an empty table with the exact output schema (including chunked_content).</span>
+      </div>
+    </div>
+  </section>
+
+  <!-- Visual Output Table -->
+  <section class="card">
+    <div class="label"><span>Output Table Shape</span></div>
+    <div class="hint">Swipe diagram →</div>
+    <div class="scroll">
+      <svg viewBox="0 0 900 184" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Chunker PoC output table showing 10 columns and nested chunk dicts">
+        <defs>
+          <marker id="a2" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto">
+            <path d="M0 1L10 5L0 9z" fill="#ba4e00"/>
+          </marker>
+        </defs>
+
+        <!-- Input row -->
+        <rect x="8" y="28" width="212" height="128" rx="8" fill="#fff" stroke="#6929c4" stroke-width="1.5"/>
+        <rect x="8.75" y="28.75" width="210.5" height="26" rx="7" fill="#f5effe"/>
+        <rect x="8.75" y="44" width="210.5" height="10" fill="#f5effe"/>
+        <text x="22" y="46" font-size="11" font-weight="700" fill="#6929c4">INPUT (10 COLS)</text>
+        <text x="22" y="75" font-size="10.5" font-family="ui-monospace,monospace" fill="#5b6472">doc_id, …, content_hash</text>
+        <line x1="20" y1="88" x2="208" y2="88" stroke="#eceff4"/>
+        <text x="22" y="110" font-size="11" font-weight="700" font-family="ui-monospace,monospace" fill="#a2191f" text-decoration="line-through">content</text>
+        <text x="22" y="130" font-size="10.5" font-family="ui-monospace,monospace" fill="#161616">"Intro. Body text. End."</text>
+
+        <line x1="220" y1="92" x2="254" y2="92" stroke="#ba4e00" stroke-width="2" marker-end="url(#a2)"/>
+        <text x="237" y="80" text-anchor="middle" font-size="9.5" font-weight="700" fill="#ba4e00">1:N</text>
+
+        <!-- Output table -->
+        <rect x="260" y="10" width="632" height="164" rx="8" fill="#fff" stroke="#0e6027" stroke-width="1.5"/>
+        <rect x="260.75" y="10.75" width="630.5" height="26" rx="7" fill="#edf9f0"/>
+        <rect x="260.75" y="26" width="630.5" height="10" fill="#edf9f0"/>
+        <text x="274" y="28" font-size="11" font-weight="700" fill="#0e6027">OUTPUT TABLE (10 COLUMNS DEFAULT)</text>
+        <text x="878" y="28" text-anchor="end" font-size="10" font-weight="600" font-family="ui-monospace,monospace" fill="#5b6472">9 carried · +1 added · −1 removed</text>
+
+        <!-- Carried row -->
+        <text x="274" y="57" font-size="9.8" font-weight="700" font-family="ui-monospace,monospace" fill="#5b6472">doc_id · connection_id · source_uri · <tspan fill="#0f62fe">file_name</tspan> · file_ext · size_bytes</text>
+        <text x="274" y="73" font-size="9.8" font-weight="700" font-family="ui-monospace,monospace" fill="#5b6472">last_modified · metadata · content_hash</text>
+
+        <line x1="272" y1="84" x2="880" y2="84" stroke="#e6ece8"/>
+
+        <!-- Added nested chunked_content -->
+        <text x="274" y="101" font-size="10.2" font-weight="700" font-family="ui-monospace,monospace" fill="#0e6027">+ chunked_content</text>
+        <text x="410" y="101" font-size="9.6" font-family="ui-monospace,monospace" fill="#5b6472">(list&lt;struct&gt; — stays in this row)</text>
+
+        <rect x="274" y="109" width="604" height="18" rx="4" fill="#edf9f0" stroke="#b7e4c2"/>
+        <text x="284" y="121.5" font-size="9.5" font-family="ui-monospace,monospace" xml:space="preserve" fill="#161616">[0] {"chunk": "Intro.",     "chunk_sequence_number": 0, "start_index": 0}</text>
+
+        <rect x="274" y="130" width="604" height="18" rx="4" fill="#edf9f0" stroke="#b7e4c2"/>
+        <text x="284" y="142.5" font-size="9.5" font-family="ui-monospace,monospace" xml:space="preserve" fill="#161616">[1] {"chunk": "Body text.", "chunk_sequence_number": 1, "start_index": 7}</text>
+
+        <rect x="274" y="151" width="604" height="18" rx="4" fill="#edf9f0" stroke="#b7e4c2"/>
+        <text x="284" y="163.5" font-size="9.5" font-family="ui-monospace,monospace" xml:space="preserve" fill="#161616">[2] {"chunk": "End.",       "chunk_sequence_number": 2, "start_index": 18}</text>
+      </svg>
+    </div>
+  </section>
+
+  <!-- Output Columns -->
+  <section class="card">
+    <div class="label"><span>Output Columns</span><span class="summary"><span class="add">10 columns default</span> · 9 carried (1 read) · +1 added · −1 removed · ? = nullable</span></div>
+    <div class="changes">
+      <div class="row carry">
+        <span class="col"><span class="tag-inline tag-carry">kept</span>doc_id</span>
+        <span class="type">string</span>
+        <span class="desc">Location primary key from Ingest (carried unchanged).</span>
+      </div>
+      <div class="row carry">
+        <span class="col"><span class="tag-inline tag-carry">kept</span>connection_id</span>
+        <span class="type">string</span>
+        <span class="desc">Source configuration identifier from Ingest (carried unchanged).</span>
+      </div>
+      <div class="row carry">
+        <span class="col"><span class="tag-inline tag-carry">kept</span>source_uri</span>
+        <span class="type">string</span>
+        <span class="desc">Canonical lazy fetch handle from Ingest (carried unchanged).</span>
+      </div>
+      <div class="row read">
+        <span class="col"><span class="tag-inline tag-read">read</span>file_name</span>
+        <span class="type">string</span>
+        <span class="desc">Human display name; also passed as filename hint for hybrid Markdown parsing and logs.</span>
+      </div>
+      <div class="row carry">
+        <span class="col"><span class="tag-inline tag-carry">kept</span>file_ext</span>
+        <span class="type">string?</span>
+        <span class="desc">Lowercased extension with leading dot from Ingest (carried unchanged).</span>
+      </div>
+      <div class="row carry">
+        <span class="col"><span class="tag-inline tag-carry">kept</span>size_bytes</span>
+        <span class="type">int64?</span>
+        <span class="desc">File size in bytes from Ingest (carried unchanged).</span>
+      </div>
+      <div class="row carry">
+        <span class="col"><span class="tag-inline tag-carry">kept</span>last_modified</span>
+        <span class="type">timestamp[s, UTC]?</span>
+        <span class="desc">Last modified timestamp from Ingest (carried unchanged).</span>
+      </div>
+      <div class="row carry">
+        <span class="col"><span class="tag-inline tag-carry">kept</span>metadata</span>
+        <span class="type">string JSON?</span>
+        <span class="desc">Source-specific extras from Ingest (carried unchanged).</span>
+      </div>
+      <div class="row carry">
+        <span class="col"><span class="tag-inline tag-carry">kept</span>content_hash</span>
+        <span class="type">string</span>
+        <span class="desc">SHA-256 of extracted text from Extract (carried unchanged).</span>
+      </div>
+      <div class="row">
+        <span class="col"><span class="tag-inline tag-add">new</span>chunked_content</span>
+        <span class="type">list&lt;struct&gt;</span>
+        <span class="desc">Ordered chunks: {chunk: string, chunk_sequence_number: int64, start_index: int64?}.</span>
+      </div>
+      <div class="row rm">
+        <span class="col"><span class="tag-inline tag-rm">drop</span>content</span>
+        <span class="type">string</span>
+        <span class="desc">Read as input and dropped by default after splitting (kept only if explicitly retained → 11 columns).</span>
+      </div>
+    </div>
+  </section>
+
+  <!-- Strategies -->
+  <section class="card">
+    <div class="label"><span>Strategies</span><span>One Splitter selected per run</span></div>
+    <div class="strategies-grid">
+
+      <div class="strategy-box">
+        <div class="strategy-head">
+          <span class="strategy-name">Simple</span>
+          <span class="strategy-key">simple · default</span>
+        </div>
+        <div class="kv">
+          <div class="kv-row">
+            <span class="kv-k">How</span>
+            <span class="kv-v">Recursive character split (., blank line, newline, space, char) with sliding overlap.</span>
+          </div>
+          <div class="kv-row">
+            <span class="kv-k">Params</span>
+            <span class="kv-v">chunk_size (default 2048 chars), chunk_overlap (default 200 chars).</span>
+          </div>
+          <div class="kv-row">
+            <span class="kv-k">Offsets</span>
+            <span class="kv-v">Exact character start_index for every chunk.</span>
+          </div>
+          <div class="kv-row">
+            <span class="kv-k">Library</span>
+            <span class="kv-v">langchain-text-splitters (RecursiveCharacterTextSplitter) — thin adapter, not rewritten.</span>
+          </div>
+          <div class="kv-row">
+            <span class="kv-k">Deps</span>
+            <span class="kv-v">CPU only — zero models, tokenizers, or network calls.</span>
+          </div>
+          <div class="kv-row">
+            <span class="kv-k">Best for</span>
+            <span class="kv-v">Fast, deterministic baseline across all text and Markdown documents.</span>
+          </div>
+        </div>
+      </div>
+
+      <div class="strategy-box">
+        <div class="strategy-head">
+          <span class="strategy-name">Hybrid</span>
+          <span class="strategy-key">hybrid</span>
+        </div>
+        <div class="kv">
+          <div class="kv-row">
+            <span class="kv-k">How</span>
+            <span class="kv-v">Parses Markdown into a Docling document (headings, tables, lists), then splits with HybridChunker (merge_peers on).</span>
+          </div>
+          <div class="kv-row">
+            <span class="kv-k">Params</span>
+            <span class="kv-v">chunk_size (max tokens), tokenizer (default sentence-transformers/all-MiniLM-L6-v2). Overlap unused.</span>
+          </div>
+          <div class="kv-row">
+            <span class="kv-k">Offsets</span>
+            <span class="kv-v">start_index is null when unavailable (never fabricated as idx × chunk_size).</span>
+          </div>
+          <div class="kv-row">
+            <span class="kv-k">Backend</span>
+            <span class="kv-v">docling-core (HybridChunker) — supports both in-process library and docling-serve (Docker).</span>
+          </div>
+          <div class="kv-row">
+            <span class="kv-k">Deps</span>
+            <span class="kv-v">CPU only in-process (local tokenizer + Docling), or HTTP endpoint for docling-serve.</span>
+          </div>
+          <div class="kv-row">
+            <span class="kv-k">Best for</span>
+            <span class="kv-v">Structured Markdown from Extract where headings and tables matter.</span>
+          </div>
+        </div>
+      </div>
+
+    </div>
+  </section>
+
+</div>
+</body>
+</html>
