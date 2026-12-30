@@ -1,0 +1,439 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Ingest — PoC Design</title>
+<style>
+  :root {
+    --bg: #f8f9fb; --card: #fff; --ink: #161616; --muted: #5b6472;
+    --line: #e3e7ee; --accent: #0f62fe; --accent-bg: #eef4ff; --accent-bd: #bfd4ff;
+    --add: #0e6027; --add-bg: #edf9f0; --add-bd: #b7e4c2;
+    --font: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+    --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { font-family: var(--font); background: var(--bg); color: var(--ink); padding: 18px; line-height: 1.4; }
+  .page { max-width: 960px; margin: 0 auto; display: grid; gap: 14px; }
+  header {
+    display: flex; justify-content: space-between; align-items: baseline; flex-wrap: wrap; gap: 8px;
+    border-bottom: 2px solid var(--accent); padding-bottom: 8px;
+  }
+  h1 { font-size: 20px; font-weight: 700; letter-spacing: -0.02em; }
+  h1 span { color: var(--accent); }
+  .tag { font-family: var(--mono); font-size: 11px; color: var(--muted); }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 14px 16px; min-width: 0; }
+  .label {
+    font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.06em;
+    color: var(--accent); margin-bottom: 10px; display: flex; justify-content: space-between; gap: 8px; flex-wrap: wrap;
+  }
+  .hint { display: none; font-size: 10.5px; color: var(--muted); text-align: right; margin-bottom: 4px; font-family: var(--mono); }
+  .scroll { overflow-x: auto; -webkit-overflow-scrolling: touch; }
+  svg { display: block; width: 100%; height: auto; }
+  .pills { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
+  .pill { background: var(--card); border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; }
+  .pill .k { font-size: 10px; text-transform: uppercase; letter-spacing: 0.06em; color: var(--muted); font-weight: 700; }
+  .pill .v { font-size: 13px; font-weight: 600; margin-top: 2px; }
+  .add { color: var(--add); }
+  .changes { display: grid; gap: 6px; }
+  .row {
+    display: grid; grid-template-columns: 156px 156px 1fr; gap: 10px; align-items: center;
+    padding: 8px 10px; border-radius: 6px; font-size: 12.5px;
+    border: 1px solid var(--add-bd); background: var(--add-bg);
+  }
+  .row.rule {
+    grid-template-columns: 140px 1fr;
+    border-color: var(--accent-bd); background: var(--accent-bg);
+  }
+  .col { font-family: var(--mono); font-weight: 600; font-size: 12px; color: var(--add); overflow-wrap: anywhere; }
+  .row.rule .col { color: var(--accent); }
+  .type { font-family: var(--mono); font-size: 11px; color: #26412f; overflow-wrap: anywhere; }
+  .desc { color: #26412f; font-size: 12px; }
+  .row.rule .desc { color: #243040; }
+  .sources-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 12px; }
+  .source-box {
+    border: 1px solid var(--line); border-radius: 8px; padding: 12px 14px; background: #fafbfd;
+    display: grid; gap: 8px; align-content: start;
+  }
+  .source-head {
+    display: flex; justify-content: space-between; align-items: center; gap: 8px;
+    border-bottom: 1px solid var(--line); padding-bottom: 6px;
+  }
+  .source-name { font-size: 13.5px; font-weight: 700; color: var(--ink); }
+  .source-key {
+    font-family: var(--mono); font-size: 10.5px; font-weight: 700; color: var(--add);
+    background: var(--add-bg); border: 1px solid var(--add-bd); border-radius: 999px; padding: 2px 8px;
+  }
+  .kv { display: grid; gap: 6px; font-size: 12px; }
+  .kv-row { display: grid; grid-template-columns: 98px 1fr; gap: 8px; align-items: baseline; }
+  .kv-k { font-family: var(--mono); font-size: 11px; font-weight: 600; color: var(--muted); }
+  .kv-v { color: var(--ink); overflow-wrap: anywhere; }
+  .legend { display: flex; gap: 12px; flex-wrap: wrap; font-family: var(--mono); font-size: 10.5px; color: var(--muted); text-transform: none; letter-spacing: 0; font-weight: 500; }
+  .dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 4px; vertical-align: middle; }
+  @media (max-width: 720px) {
+    body { padding: 10px; }
+    .card { padding: 12px; }
+    .hint { display: block; }
+    .scroll svg { min-width: 700px; }
+    .pills, .sources-grid { grid-template-columns: 1fr; }
+    .row { grid-template-columns: 1fr auto; gap: 4px 8px; }
+    .row.rule { grid-template-columns: 1fr; }
+    .row .desc { grid-column: 1 / -1; }
+    .kv-row { grid-template-columns: 1fr; gap: 2px; }
+  }
+  @media print {
+    @page { size: letter portrait; margin: 0.35in; }
+    body { background: #fff; padding: 0; }
+    .card, .pill, .source-box { break-inside: avoid; }
+    .hint { display: none; }
+    .scroll { overflow: visible; }
+    .scroll svg { min-width: 0; }
+  }
+</style>
+</head>
+<body>
+<div class="page">
+
+  <header>
+    <h1><span>Ingest</span> — PoC Design</h1>
+    <div class="tag">v1.0 · 2026-12-30 13:35 IST · Filesystem &amp; S3 → Document Metadata Table</div>
+  </header>
+
+  <div class="pills">
+    <div class="pill"><div class="k">Output</div><div class="v">8 columns · 1 row per document</div></div>
+    <div class="pill"><div class="k">Primary Key</div><div class="v">SHA-256 of connection_id + source_uri</div></div>
+    <div class="pill"><div class="k">File Content</div><div class="v">Lazy — URI only, no bytes</div></div>
+  </div>
+
+  <!-- Architecture -->
+  <section class="card">
+    <div class="label">
+      <span>Architecture</span>
+      <span class="legend">
+        <span><i class="dot" style="background:#0f62fe"></i>Data / Factory</span>
+        <span><i class="dot" style="background:#0e6027"></i>Per Source</span>
+        <span><i class="dot" style="background:#5b6472"></i>Shared</span>
+      </span>
+    </div>
+    <div class="hint">Swipe diagram →</div>
+    <div class="scroll">
+      <svg viewBox="0 0 900 176" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Connection, SourceFactory, Source interface, and IngestOperator architecture">
+        <defs>
+          <marker id="ab" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto">
+            <path d="M0 1L10 5L0 9z" fill="#0f62fe"/>
+          </marker>
+          <marker id="ag" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto">
+            <path d="M0 1L10 5L0 9z" fill="#0e6027"/>
+          </marker>
+          <marker id="as" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto">
+            <path d="M0 1L10 5L0 9z" fill="#5b6472"/>
+          </marker>
+        </defs>
+
+        <!-- Box 1: Connection -->
+        <rect x="8" y="10" width="184" height="156" rx="8" fill="#fff" stroke="#0f62fe" stroke-width="1.5"/>
+        <rect x="8.75" y="10.75" width="182.5" height="28" rx="7" fill="#eef4ff"/>
+        <rect x="8.75" y="28" width="182.5" height="10.75" fill="#eef4ff"/>
+        <text x="100" y="29" text-anchor="middle" font-size="11" font-weight="700" fill="#0f62fe">CONNECTION</text>
+        <text x="100" y="55" text-anchor="middle" font-size="10.5" fill="#5b6472">Data</text>
+        <line x1="20" y1="64" x2="180" y2="64" stroke="#e8edf5"/>
+        <text x="22" y="86" font-size="11" font-family="ui-monospace,monospace" fill="#161616">• connection_id</text>
+        <text x="22" y="108" font-size="11" font-family="ui-monospace,monospace" fill="#161616">• provider</text>
+        <text x="22" y="130" font-size="11" font-family="ui-monospace,monospace" fill="#161616">• source settings</text>
+
+        <!-- Arrow Connection -> Factory -->
+        <line x1="192" y1="88" x2="215" y2="88" stroke="#0f62fe" stroke-width="1.8" marker-end="url(#ab)"/>
+
+        <!-- Box 2: SourceFactory -->
+        <rect x="222" y="10" width="186" height="156" rx="8" fill="#fff" stroke="#0f62fe" stroke-width="1.5"/>
+        <rect x="222.75" y="10.75" width="184.5" height="28" rx="7" fill="#eef4ff"/>
+        <rect x="222.75" y="28" width="184.5" height="10.75" fill="#eef4ff"/>
+        <text x="315" y="29" text-anchor="middle" font-size="11" font-weight="700" fill="#0f62fe">SOURCE FACTORY</text>
+        <text x="315" y="55" text-anchor="middle" font-size="10.5" fill="#5b6472">Registry + cache</text>
+        <line x1="234" y1="64" x2="396" y2="64" stroke="#e8edf5"/>
+        <text x="236" y="86" font-size="11" fill="#161616">• provider → Source</text>
+        <text x="236" y="108" font-size="11" fill="#161616">• 1 per connection_id</text>
+        <text x="236" y="130" font-size="11" fill="#161616">• cached for the run</text>
+
+        <!-- Arrow Factory -> Source -->
+        <line x1="408" y1="88" x2="431" y2="88" stroke="#0f62fe" stroke-width="1.8" marker-end="url(#ab)"/>
+
+        <!-- Box 3: Source Interface -->
+        <rect x="438" y="10" width="214" height="156" rx="8" fill="#fff" stroke="#0e6027" stroke-width="1.5"/>
+        <rect x="438.75" y="10.75" width="212.5" height="28" rx="7" fill="#edf9f0"/>
+        <rect x="438.75" y="28" width="212.5" height="10.75" fill="#edf9f0"/>
+        <text x="545" y="29" text-anchor="middle" font-size="11" font-weight="700" fill="#0e6027">SOURCE INTERFACE</text>
+        <text x="545" y="55" text-anchor="middle" font-size="10.5" fill="#5b6472">Holds Connection</text>
+        <line x1="450" y1="64" x2="640" y2="64" stroke="#e4eee6"/>
+        <text x="452" y="84" font-size="11" font-family="ui-monospace,monospace" fill="#161616">test()</text>
+        <text x="452" y="104" font-size="11" font-family="ui-monospace,monospace" fill="#161616">list(scope)</text>
+        <text x="638" y="104" text-anchor="end" font-size="9.5" font-family="ui-monospace,monospace" fill="#5b6472">Ingest</text>
+        <text x="452" y="124" font-size="11" font-family="ui-monospace,monospace" fill="#161616">read(source_uri)</text>
+        <text x="638" y="124" text-anchor="end" font-size="9.5" font-family="ui-monospace,monospace" fill="#5b6472">Extract</text>
+        <rect x="452" y="136" width="80" height="20" rx="10" fill="#edf9f0" stroke="#b7e4c2"/>
+        <text x="492" y="149.5" text-anchor="middle" font-size="10" font-family="ui-monospace,monospace" fill="#0e6027">Filesystem</text>
+        <rect x="539" y="136" width="38" height="20" rx="10" fill="#edf9f0" stroke="#b7e4c2"/>
+        <text x="558" y="149.5" text-anchor="middle" font-size="10" font-family="ui-monospace,monospace" fill="#0e6027">S3</text>
+
+        <!-- Arrows IngestOperator <-> Source -->
+        <line x1="682" y1="76" x2="659" y2="76" stroke="#5b6472" stroke-width="1.6" marker-end="url(#as)"/>
+        <text x="667" y="68" text-anchor="middle" font-size="9" font-family="ui-monospace,monospace" fill="#5b6472">list</text>
+        <line x1="652" y1="104" x2="675" y2="104" stroke="#0e6027" stroke-width="1.6" marker-end="url(#ag)"/>
+        <text x="667" y="119" text-anchor="middle" font-size="9" font-family="ui-monospace,monospace" fill="#0e6027">items</text>
+
+        <!-- Box 4: IngestOperator -->
+        <rect x="682" y="10" width="210" height="156" rx="8" fill="#fff" stroke="#cfd8e6" stroke-width="1.5"/>
+        <rect x="682.75" y="10.75" width="208.5" height="28" rx="7" fill="#eef1f6"/>
+        <rect x="682.75" y="28" width="208.5" height="10.75" fill="#eef1f6"/>
+        <text x="787" y="29" text-anchor="middle" font-size="11" font-weight="700" fill="#161616">INGEST OPERATOR</text>
+        <text x="787" y="55" text-anchor="middle" font-size="10.5" fill="#5b6472">Shared</text>
+        <line x1="694" y1="64" x2="880" y2="64" stroke="#e3e7ee"/>
+        <text x="696" y="84" font-size="11" fill="#161616">• Filter (ext, size, cap)</text>
+        <text x="696" y="104" font-size="11" fill="#161616">• Stamp doc_id</text>
+        <text x="696" y="124" font-size="11" fill="#161616">• Stamp connection_id</text>
+        <text x="696" y="144" font-size="11" fill="#161616">• Build 8-col table</text>
+      </svg>
+    </div>
+  </section>
+
+  <!-- Functionality Flow -->
+  <section class="card">
+    <div class="label"><span>How Data Flows</span></div>
+    <div class="hint">Swipe diagram →</div>
+    <div class="scroll">
+      <svg viewBox="0 0 900 120" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Ingest PoC functionality flow">
+        <defs>
+          <marker id="af" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto">
+            <path d="M0 1L10 5L0 9z" fill="#0f62fe"/>
+          </marker>
+        </defs>
+
+        <rect x="8" y="16" width="198" height="74" rx="8" fill="#f3f6fc" stroke="#0f62fe" stroke-width="1.5"/>
+        <text x="107" y="42" text-anchor="middle" font-size="12.5" font-weight="700" fill="#0f62fe">1. Validate</text>
+        <text x="107" y="60" text-anchor="middle" font-size="10.5" fill="#5b6472">connection &amp; filters</text>
+        <text x="107" y="75" text-anchor="middle" font-size="10.5" fill="#5b6472">(include XOR exclude)</text>
+
+        <line x1="206" y1="53" x2="231" y2="53" stroke="#0f62fe" stroke-width="1.8" marker-end="url(#af)"/>
+
+        <rect x="236" y="16" width="198" height="74" rx="8" fill="#edf9f0" stroke="#0e6027" stroke-width="1.5"/>
+        <text x="335" y="42" text-anchor="middle" font-size="12.5" font-weight="700" fill="#0e6027">2. Discover</text>
+        <text x="335" y="60" text-anchor="middle" font-size="10.5" fill="#26412f">Source.list(scope)</text>
+        <text x="335" y="75" text-anchor="middle" font-size="10.5" fill="#26412f">scope = path only</text>
+
+        <line x1="434" y1="53" x2="459" y2="53" stroke="#0f62fe" stroke-width="1.8" marker-end="url(#af)"/>
+
+        <rect x="464" y="16" width="198" height="74" rx="8" fill="#fff" stroke="#cfd8e6" stroke-width="1.5"/>
+        <text x="563" y="42" text-anchor="middle" font-size="12.5" font-weight="700" fill="#161616">3. Filter</text>
+        <text x="563" y="60" text-anchor="middle" font-size="10.5" fill="#5b6472">ext · max_size_bytes</text>
+        <text x="563" y="75" text-anchor="middle" font-size="10.5" fill="#5b6472">max_files (early stop)</text>
+
+        <line x1="662" y1="53" x2="687" y2="53" stroke="#0f62fe" stroke-width="1.8" marker-end="url(#af)"/>
+
+        <rect x="692" y="16" width="200" height="74" rx="8" fill="#edf9f0" stroke="#0e6027" stroke-width="1.5"/>
+        <text x="792" y="42" text-anchor="middle" font-size="12.5" font-weight="700" fill="#0e6027">4. Emit</text>
+        <text x="792" y="60" text-anchor="middle" font-size="10.5" fill="#26412f">stamp doc_id + connection_id</text>
+        <text x="792" y="75" text-anchor="middle" font-size="10.5" fill="#26412f">8-col table (empty if 0)</text>
+
+        <!-- Bracket Labels -->
+        <text x="335" y="108" text-anchor="middle" font-size="9.5" font-family="ui-monospace,monospace" fill="#0e6027">per-provider Source</text>
+        <text x="678" y="108" text-anchor="middle" font-size="9.5" font-family="ui-monospace,monospace" fill="#5b6472">shared IngestOperator</text>
+      </svg>
+    </div>
+  </section>
+
+  <!-- Core Rules -->
+  <section class="card">
+    <div class="label"><span>Ingest Rules</span><span>Shared across all sources</span></div>
+    <div class="changes">
+      <div class="row rule">
+        <span class="col">scope</span>
+        <span class="desc">Path / prefix only. Traversal options (recursive, symlinks, hidden files) belong to each source.</span>
+      </div>
+      <div class="row rule">
+        <span class="col">Filter</span>
+        <span class="desc">max_size_bytes, max_files (stops listing early), and include_ext / exclude_ext — only one may be set at a time (neither = accept all).</span>
+      </div>
+      <div class="row rule">
+        <span class="col">Errors</span>
+        <span class="desc">Per-item failure (unreadable, missing, bad stat): skip and log a warning; continue with remaining items.</span>
+      </div>
+      <div class="row rule">
+        <span class="col">Empty Result</span>
+        <span class="desc">When 0 files match, emit an empty table with the exact 8-column schema.</span>
+      </div>
+    </div>
+  </section>
+
+  <!-- Visual Output Table -->
+  <section class="card">
+    <div class="label"><span>Output Table Shape</span></div>
+    <div class="hint">Swipe diagram →</div>
+    <div class="scroll">
+      <svg viewBox="0 0 900 132" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Ingest PoC output table example">
+        <defs>
+          <marker id="a" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto">
+            <path d="M0 1L10 5L0 9z" fill="#0f62fe"/>
+          </marker>
+        </defs>
+
+        <!-- Source -->
+        <rect x="8" y="24" width="166" height="84" rx="8" fill="#f3f6fc" stroke="#0f62fe" stroke-width="1.5"/>
+        <text x="91" y="49" text-anchor="middle" font-size="11" font-weight="700" fill="#0f62fe">SOURCE</text>
+        <text x="91" y="72" text-anchor="middle" font-size="12" font-family="ui-monospace,monospace" fill="#161616">local-docs</text>
+        <text x="91" y="92" text-anchor="middle" font-size="10.5" fill="#5b6472">/docs/report.pdf</text>
+
+        <line x1="174" y1="66" x2="210" y2="66" stroke="#0f62fe" stroke-width="2" marker-end="url(#a)"/>
+
+        <!-- Output Table -->
+        <rect x="216" y="10" width="676" height="112" rx="8" fill="#fff" stroke="#0e6027" stroke-width="1.5"/>
+        <rect x="216.75" y="10.75" width="674.5" height="26" rx="7" fill="#edf9f0"/>
+        <rect x="216.75" y="26" width="674.5" height="10" fill="#edf9f0"/>
+        <text x="230" y="28" font-size="11" font-weight="700" fill="#0e6027">OUTPUT TABLE (8 COLUMNS)</text>
+
+        <!-- Top row of cells -->
+        <text x="230" y="57" font-size="10.5" font-weight="700" font-family="ui-monospace,monospace" fill="#0e6027">doc_id</text>
+        <text x="230" y="73" font-size="10.5" font-family="ui-monospace,monospace" fill="#161616">9f86…</text>
+
+        <text x="304" y="57" font-size="10.5" font-weight="700" font-family="ui-monospace,monospace" fill="#0e6027">connection_id</text>
+        <text x="304" y="73" font-size="10.5" font-family="ui-monospace,monospace" fill="#161616">local-docs</text>
+
+        <text x="418" y="57" font-size="10.5" font-weight="700" font-family="ui-monospace,monospace" fill="#0e6027">file_name</text>
+        <text x="418" y="73" font-size="10.5" font-family="ui-monospace,monospace" fill="#161616">report.pdf</text>
+
+        <text x="514" y="57" font-size="10.5" font-weight="700" font-family="ui-monospace,monospace" fill="#0e6027">file_ext</text>
+        <text x="514" y="73" font-size="10.5" font-family="ui-monospace,monospace" fill="#161616">.pdf</text>
+
+        <text x="596" y="57" font-size="10.5" font-weight="700" font-family="ui-monospace,monospace" fill="#0e6027">size_bytes</text>
+        <text x="596" y="73" font-size="10.5" font-family="ui-monospace,monospace" fill="#161616">12345</text>
+
+        <text x="684" y="57" font-size="10.5" font-weight="700" font-family="ui-monospace,monospace" fill="#0e6027">last_modified</text>
+        <text x="684" y="73" font-size="10.5" font-family="ui-monospace,monospace" fill="#161616">2024-12-30T06:26Z</text>
+
+        <line x1="228" y1="84" x2="880" y2="84" stroke="#e6ece8"/>
+
+        <!-- Bottom row -->
+        <text x="230" y="103" font-size="10.5" font-weight="700" font-family="ui-monospace,monospace" fill="#0e6027">source_uri:</text>
+        <text x="310" y="103" font-size="10.5" font-family="ui-monospace,monospace" fill="#161616">file:///docs/report.pdf</text>
+
+        <text x="546" y="103" font-size="10.5" font-weight="700" font-family="ui-monospace,monospace" fill="#0e6027">metadata:</text>
+        <text x="614" y="103" font-size="10.5" font-family="ui-monospace,monospace" fill="#161616">"{…}" (extras only)</text>
+      </svg>
+    </div>
+  </section>
+
+  <!-- Output Columns -->
+  <section class="card">
+    <div class="label"><span>Output Columns</span><span class="add">8 columns · ? = nullable</span></div>
+    <div class="changes">
+      <div class="row">
+        <span class="col">doc_id</span>
+        <span class="type">string</span>
+        <span class="desc">Primary key — SHA-256 of connection_id + NUL + source_uri (unique across sources).</span>
+      </div>
+      <div class="row">
+        <span class="col">connection_id</span>
+        <span class="type">string</span>
+        <span class="desc">Owning source configuration and credentials identifier for CRUD and lazy re-fetch.</span>
+      </div>
+      <div class="row">
+        <span class="col">source_uri</span>
+        <span class="type">string</span>
+        <span class="desc">Canonical lazy fetch handle (file:///, s3://).</span>
+      </div>
+      <div class="row">
+        <span class="col">file_name</span>
+        <span class="type">string</span>
+        <span class="desc">Human display name for logs, citations, and UI.</span>
+      </div>
+      <div class="row">
+        <span class="col">file_ext</span>
+        <span class="type">string?</span>
+        <span class="desc">Lowercased extension with leading dot (e.g. .pdf) for parser dispatch.</span>
+      </div>
+      <div class="row">
+        <span class="col">size_bytes</span>
+        <span class="type">int64?</span>
+        <span class="desc">File size in bytes for filtering and observability.</span>
+      </div>
+      <div class="row">
+        <span class="col">last_modified</span>
+        <span class="type">timestamp[s, UTC]?</span>
+        <span class="desc">Last modified timestamp from the source (when available).</span>
+      </div>
+      <div class="row">
+        <span class="col">metadata</span>
+        <span class="type">string JSON?</span>
+        <span class="desc">Strictly source-specific extras only. Zero duplicates of top-level columns.</span>
+      </div>
+    </div>
+  </section>
+
+  <!-- Source-Specific Behavior -->
+  <section class="card">
+    <div class="label"><span>Sources</span><span>Source-specific behavior</span></div>
+    <div class="sources-grid">
+
+      <div class="source-box">
+        <div class="source-head">
+          <span class="source-name">Filesystem</span>
+          <span class="source-key">filesystem</span>
+        </div>
+        <div class="kv">
+          <div class="kv-row">
+            <span class="kv-k">source_uri</span>
+            <span class="kv-v">file:///abs/path — escapes %, #, ? in list(); unescapes symmetrically in read().</span>
+          </div>
+          <div class="kv-row">
+            <span class="kv-k">Settings</span>
+            <span class="kv-v">root_path, recursive (default on), follow_symlinks (default off), ignore_hidden (default on — skips hidden files and folders).</span>
+          </div>
+          <div class="kv-row">
+            <span class="kv-k">Path safety</span>
+            <span class="kv-v">read(source_uri) verifies the resolved path stays inside root_path.</span>
+          </div>
+          <div class="kv-row">
+            <span class="kv-k">Fields</span>
+            <span class="kv-v">file_name from basename, file_ext lowercased with dot, size_bytes from stat, last_modified in UTC.</span>
+          </div>
+          <div class="kv-row">
+            <span class="kv-k">metadata</span>
+            <span class="kv-v">Empty unless extra filesystem attributes are added.</span>
+          </div>
+        </div>
+      </div>
+
+      <div class="source-box">
+        <div class="source-head">
+          <span class="source-name">S3</span>
+          <span class="source-key">s3</span>
+        </div>
+        <div class="kv">
+          <div class="kv-row">
+            <span class="kv-k">source_uri</span>
+            <span class="kv-v">s3://bucket/key (canonical object URI).</span>
+          </div>
+          <div class="kv-row">
+            <span class="kv-k">Settings</span>
+            <span class="kv-v">bucket, prefix, region, endpoint_url (optional, S3-compatible), credentials, recursive (default on), ignore_hidden (default on).</span>
+          </div>
+          <div class="kv-row">
+            <span class="kv-k">Safety &amp; auth</span>
+            <span class="kv-v">Auth/client lives inside S3Source; read(source_uri) verifies bucket (and prefix, if set) matches the connection.</span>
+          </div>
+          <div class="kv-row">
+            <span class="kv-k">Fields</span>
+            <span class="kv-v">file_name from key basename, file_ext lowercased with dot (MIME fallback if missing), size_bytes from Size, last_modified in UTC.</span>
+          </div>
+          <div class="kv-row">
+            <span class="kv-k">metadata</span>
+            <span class="kv-v">Extras only — e.g. etag, content_type, storage_class.</span>
+          </div>
+        </div>
+      </div>
+
+    </div>
+  </section>
+
+</div>
+</body>
+</html>
