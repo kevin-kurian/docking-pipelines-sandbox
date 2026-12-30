@@ -208,35 +208,28 @@
           </marker>
         </defs>
 
-        <rect x="8" y="16" width="198" height="74" rx="8" fill="#f3f6fc" stroke="#0f62fe" stroke-width="1.5"/>
-        <text x="107" y="42" text-anchor="middle" font-size="12.5" font-weight="700" fill="#0f62fe">1. Validate</text>
-        <text x="107" y="60" text-anchor="middle" font-size="10.5" fill="#5b6472">connection &amp; filters</text>
-        <text x="107" y="75" text-anchor="middle" font-size="10.5" fill="#5b6472">(include XOR exclude)</text>
+        <rect x="8" y="16" width="266" height="74" rx="8" fill="#edf9f0" stroke="#0e6027" stroke-width="1.5"/>
+        <text x="141" y="42" text-anchor="middle" font-size="12.5" font-weight="700" fill="#0e6027">1. Discover</text>
+        <text x="141" y="60" text-anchor="middle" font-size="10.5" fill="#26412f">Source.list(scope)</text>
+        <text x="141" y="75" text-anchor="middle" font-size="10.5" fill="#26412f">scope = path only</text>
 
-        <line x1="206" y1="53" x2="231" y2="53" stroke="#0f62fe" stroke-width="1.8" marker-end="url(#af)"/>
+        <line x1="274" y1="53" x2="310" y2="53" stroke="#0f62fe" stroke-width="1.8" marker-end="url(#af)"/>
 
-        <rect x="236" y="16" width="198" height="74" rx="8" fill="#edf9f0" stroke="#0e6027" stroke-width="1.5"/>
-        <text x="335" y="42" text-anchor="middle" font-size="12.5" font-weight="700" fill="#0e6027">2. Discover</text>
-        <text x="335" y="60" text-anchor="middle" font-size="10.5" fill="#26412f">Source.list(scope)</text>
-        <text x="335" y="75" text-anchor="middle" font-size="10.5" fill="#26412f">scope = path only</text>
+        <rect x="317" y="16" width="266" height="74" rx="8" fill="#fff" stroke="#cfd8e6" stroke-width="1.5"/>
+        <text x="450" y="42" text-anchor="middle" font-size="12.5" font-weight="700" fill="#161616">2. Filter</text>
+        <text x="450" y="60" text-anchor="middle" font-size="10.5" fill="#5b6472">ext · max_size_bytes</text>
+        <text x="450" y="75" text-anchor="middle" font-size="10.5" fill="#5b6472">max_files (early stop)</text>
 
-        <line x1="434" y1="53" x2="459" y2="53" stroke="#0f62fe" stroke-width="1.8" marker-end="url(#af)"/>
+        <line x1="583" y1="53" x2="619" y2="53" stroke="#0f62fe" stroke-width="1.8" marker-end="url(#af)"/>
 
-        <rect x="464" y="16" width="198" height="74" rx="8" fill="#fff" stroke="#cfd8e6" stroke-width="1.5"/>
-        <text x="563" y="42" text-anchor="middle" font-size="12.5" font-weight="700" fill="#161616">3. Filter</text>
-        <text x="563" y="60" text-anchor="middle" font-size="10.5" fill="#5b6472">ext · max_size_bytes</text>
-        <text x="563" y="75" text-anchor="middle" font-size="10.5" fill="#5b6472">max_files (early stop)</text>
-
-        <line x1="662" y1="53" x2="687" y2="53" stroke="#0f62fe" stroke-width="1.8" marker-end="url(#af)"/>
-
-        <rect x="692" y="16" width="200" height="74" rx="8" fill="#edf9f0" stroke="#0e6027" stroke-width="1.5"/>
-        <text x="792" y="42" text-anchor="middle" font-size="12.5" font-weight="700" fill="#0e6027">4. Emit</text>
-        <text x="792" y="60" text-anchor="middle" font-size="10.5" fill="#26412f">stamp doc_id + connection_id</text>
-        <text x="792" y="75" text-anchor="middle" font-size="10.5" fill="#26412f">8-col table (empty if 0)</text>
+        <rect x="626" y="16" width="266" height="74" rx="8" fill="#edf9f0" stroke="#0e6027" stroke-width="1.5"/>
+        <text x="759" y="42" text-anchor="middle" font-size="12.5" font-weight="700" fill="#0e6027">3. Emit</text>
+        <text x="759" y="60" text-anchor="middle" font-size="10.5" fill="#26412f">stamp doc_id + connection_id</text>
+        <text x="759" y="75" text-anchor="middle" font-size="10.5" fill="#26412f">8-col table (empty if 0)</text>
 
         <!-- Bracket Labels -->
-        <text x="335" y="108" text-anchor="middle" font-size="9.5" font-family="ui-monospace,monospace" fill="#0e6027">per-provider Source</text>
-        <text x="678" y="108" text-anchor="middle" font-size="9.5" font-family="ui-monospace,monospace" fill="#5b6472">shared IngestOperator</text>
+        <text x="141" y="108" text-anchor="middle" font-size="9.5" font-family="ui-monospace,monospace" fill="#0e6027">per-provider Source</text>
+        <text x="604" y="108" text-anchor="middle" font-size="9.5" font-family="ui-monospace,monospace" fill="#5b6472">shared IngestOperator</text>
       </svg>
     </div>
   </section>
